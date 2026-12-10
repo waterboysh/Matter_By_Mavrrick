@@ -8,13 +8,13 @@
     
     Adapted for the Altitude Dragonfly Matter fan
 
-    Dragonfly version 1.0.0: rename-only baseline; Hubitat validation pending.
+    Dragonfly version 1.1.0: test development branch; Hubitat validation pending.
     Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
-@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/main/Altitude%20Fan%20Matter/AltitudeDragonflyLight.groovy'
+@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/dragonfly-1.1.0-test/Altitude%20Fan%20Matter/AltitudeDragonflyLight.groovy'
 
-@Field static final String DRIVER_VERSION = '1.0.0'
+@Field static final String DRIVER_VERSION = '1.1.0'
 
 String getDriverVersion() { return DRIVER_VERSION }
 

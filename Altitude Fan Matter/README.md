@@ -1,11 +1,11 @@
-# Altitude Dragonfly drivers
+# Altitude Dragonfly drivers - 1.1.0 testing
 
-Version 1.0.0 is a naming-only baseline derived from Mavrrick's Altitude Matter drivers. It has not been validated on Hubitat and is not yet a confirmed working release. Existing Matter behavior, including the upstream seven-speed mapping, is retained.
+This branch is the start of 1.1.0 development. It currently contains the 1.0.0 naming baseline with version identifiers and import URLs changed for this test branch. Six-speed mapping, report handling, reversal improvements, and capability diagnostics have not been implemented yet.
 
-Install all three driver sources: AltitudeDragonflyParent.groovy, AltitudeDragonflyFan.groovy, and AltitudeDragonflyLight.groovy. The parent creates children using the renamed fan and light definitions. Existing installed devices may need their driver types selected manually; no migration or device deletion is performed.
+The 1.0.0 baseline is saved on main and dragonfly-1.0.0. Neither version is confirmed working until compiled and tested on Hubitat.
 
-The driverVersion data value is recorded by lifecycle methods; getDriverVersion() returns the source version. Import URLs point to this fork.
+Install AltitudeDragonflyParent.groovy, AltitudeDragonflyFan.groovy, and AltitudeDragonflyLight.groovy. The parent creates the renamed fan and light child types. Existing devices may require manual driver selection; this change performs no migration or device deletion.
 
-Development continues on dragonfly-1.1.0-test. Future changes will address six-speed mapping, reported speeds, reversal, and capability diagnostics. Hubitat compilation and device testing are required before calling a version working.
+Source version: 1.1.0 (testing). Import URLs deliberately point to dragonfly-1.1.0-test. Lifecycle methods record driverVersion as device data.
 
-Original code and attribution: Mavrrick / Hubitat Inc. See the repository LICENSE and source headers.
+Original code and attribution: Mavrrick / Hubitat Inc. See LICENSE and source headers.

@@ -8,7 +8,7 @@
     
     Adapted for the Altitude Dragonfly Matter fan
 
-    Dragonfly version 1.0.3: read-only Matter capability query; Hubitat validation pending.
+    Dragonfly version 1.0.4: read-only Matter capability query; Hubitat validation pending.
     Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
@@ -16,7 +16,7 @@ import groovy.transform.Field
 
 @Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/dragonfly-1.1.0-test/Altitude%20Fan%20Matter/AltitudeDragonflyParent.groovy'
 
-@Field static final String DRIVER_VERSION = '1.0.3'
+@Field static final String DRIVER_VERSION = '1.0.4'
 
 String getDriverVersion() { return DRIVER_VERSION }
 
@@ -35,6 +35,8 @@ metadata {
         capability "Initialize"
         command "queryMatterCapabilities"
         command "logMatterCapabilities"
+        command "queryFanStatus"
+        command "queryLightStatus"
         capability "Refresh"        
         
         fingerprint endpointId:"01", inClusters:"001D,0003,0004,0062,0006,0008,0300", outClusters:"", model:"SmartCeilingFan", manufacturer:"Eran", controllerType:"MAT"
@@ -62,6 +64,91 @@ metadata {
     0xFFFB: "AttributeList", 0xFFFC: "FeatureMap", 0xFFFD: "ClusterRevision"
 ]
 
+
+@Field static final Map DIAGNOSTIC_LIGHT_ATTRIBUTES = [
+    0x0006: [0x0000: "OnOff"],
+    0x0008: [0x0000: "CurrentLevel", 0x0002: "MinLevel", 0x0003: "MaxLevel"],
+    0x0300: [0x0007: "ColorTemperatureMireds", 0x0008: "ColorMode",
+             0x400A: "ColorCapabilities", 0x400B: "ColorTempPhysicalMinMireds",
+             0x400C: "ColorTempPhysicalMaxMireds"]
+]
+
+void queryFanStatus() { queryQuickStatus(false) }
+void queryLightStatus() { queryQuickStatus(true) }
+
+private void queryQuickStatus(Boolean light) {
+    if ((state.matterQueryUntil ?: 0L) > now()) {
+        log.warn "Matter query already running; wait for its summary."
+        return
+    }
+    Map pending = [:]
+    List<String> requests = []
+    Map clusters = light ?
+        [0x0006: [0x0000: "OnOff"], 0x0008: [0x0000: "CurrentLevel"],
+         0x0300: [0x0007: "ColorTemperatureMireds", 0x0008: "ColorMode"]] :
+        [0x0202: [0x0000: "FanMode", 0x0002: "PercentSetting",
+                  0x0003: "PercentCurrent", 0x000B: "AirflowDirection"]]
+    Integer ep = light ? 0x01 : 0x02
+    clusters.each { Integer cluster, Map attrs ->
+        attrs.each { Integer attr, String label ->
+            pending[diagnosticPath(ep, cluster, attr)] = (light ? "Light." : "FanControl.") + label
+            requests.add(matter.readAttributes([matter.attributePath(ep, cluster, attr)]))
+        }
+    }
+    startMatterDiagnostic(pending, requests, 8, light ? "light status" : "fan status")
+}
+
+private void startMatterDiagnostic(Map pending, List<String> requests, Integer seconds, String scope) {
+    unschedule("finishMatterQuery")
+    state.matterQueryResults = [:]
+    state.matterQueryPending = pending
+    state.matterQueryScope = scope
+    state.matterQueryUntil = now() + seconds * 1000L
+    log.info "Matter query v" + DRIVER_VERSION + ": " + scope + "; " +
+        pending.size() + " read-only paths; summary within " + seconds + " seconds."
+    runIn(seconds, "finishMatterQuery")
+    sendToDevice(requests, 300)
+}
+
+private void logDiagnosticReading(Long ep, Long cluster, Long attr, Object raw) {
+    Long value = diagnosticUnsigned(raw)
+    if (ep == 0x02L && cluster == 0x0202L && attr in [0x0002L, 0x0003L]) {
+        if (value != null && value >= 0L && value <= 100L)
+            log.info "Matter fan " + (attr == 0x0002L ? "setting" : "current") + ": " + value + "%"
+        return
+    }
+    if (ep != 0x01L) return
+    if (cluster == 0x0006L && attr == 0x0000L) {
+        log.info "Matter light power: " + (raw == true || value == 1L ? "On" :
+            raw == false || value == 0L ? "Off" : "unknown/null")
+    } else if (cluster == 0x0008L && attr in [0x0000L, 0x0002L, 0x0003L]) {
+        if (value != null && value >= 0L && value <= 254L) {
+            log.info "Matter light level attribute " + diagnosticPath(1, 8, attr.intValue()) +
+                ": raw=" + value + "/254, approximately " + Math.round(value * 100.0 / 254.0) +
+                "% (power is reported separately)"
+        }
+    } else if (cluster == 0x0300L && attr in [0x0007L, 0x400BL, 0x400CL]) {
+        if (value != null && value > 0L && value <= 0xFEFFL) {
+            String meaning = attr == 0x400BL ? "coolest supported" :
+                attr == 0x400CL ? "warmest supported" : "current"
+            log.info "Matter light color temperature " + meaning + ": " + value +
+                " mireds, approximately " + Math.round(1000000.0 / value) + " K"
+        } else {
+            log.info "Matter light color temperature: unknown/null or invalid; raw=" + raw
+        }
+    } else if (cluster == 0x0300L && attr in [0xFFFCL, 0x400AL]) {
+        if (value != null) {
+            List names = []
+            [0: "HueSaturation", 1: "EnhancedHue", 2: "ColorLoop",
+             3: "XY", 4: "ColorTemperature"].each { Integer bit, String name ->
+                if ((value & (1L << bit)) != 0L) names.add(name)
+            }
+            log.info "Matter light " + (attr == 0xFFFCL ? "ColorControl features" : "ColorCapabilities") + ": " + names
+        }
+    }
+}
+
+
 void queryMatterCapabilities() {
     if ((state.matterQueryUntil ?: 0L) > now()) {
         log.warn "Matter query already running; wait for its summary."
@@ -85,13 +172,17 @@ void queryMatterCapabilities() {
         pending[key] = "FanControl." + label
         requests.add(matter.readAttributes([matter.attributePath(0x02, 0x0202, attr)]))
     }
-    state.matterQueryResults = [:]
-    state.matterQueryPending = pending
-    state.matterQueryUntil = now() + 35000L
-    log.info "Matter query v" + DRIVER_VERSION + ": reading Descriptor on 00/01/02 and FanControl on 02. No settings are written."
-    // Each read is separate so an unsupported optional attribute is isolated.
-    runIn(35, "finishMatterQuery")
-    sendToDevice(requests, 300)
+    DIAGNOSTIC_LIGHT_ATTRIBUTES.each { Integer cluster, Map attrs ->
+        Map reads = [:]
+        reads.putAll(attrs)
+        reads.putAll([0xFFF8: "GeneratedCommandList", 0xFFF9: "AcceptedCommandList",
+                      0xFFFB: "AttributeList", 0xFFFC: "FeatureMap", 0xFFFD: "ClusterRevision"])
+        reads.each { Integer attr, String label ->
+            pending[diagnosticPath(0x01, cluster, attr)] = "Light." + label
+            requests.add(matter.readAttributes([matter.attributePath(0x01, cluster, attr)]))
+        }
+    }
+    startMatterDiagnostic(pending, requests, 35, "full fan/light capabilities")
 }
 
 void logMatterCapabilities() {
@@ -177,6 +268,11 @@ private boolean captureMatterDiagnostic(Map report) {
         log.info "Matter AirflowDirection readback: " +
             (direction == 0L ? "Forward" : direction == 1L ? "Reverse" : "unknown/null")
     }
+    if (status == 0L) logDiagnosticReading(ep, cluster, attr, report.value)
+    if (pending.isEmpty()) {
+        unschedule("finishMatterQuery")
+        finishMatterQuery()
+    }
     // A matching report during this short query window is diagnostic-only:
     // do not pass complex lists, errors, or optional reads to legacy handlers.
     // Subscriptions use the same paths and may also be captured during the window.
@@ -186,7 +282,7 @@ private boolean captureMatterDiagnostic(Map report) {
 void finishMatterQuery() {
     Map pending = state.matterQueryPending ?: [:]
     state.matterQueryUntil = 0L
-    log.info "Matter query finished: " + (state.matterQueryResults ?: [:]).size() +
+    log.info "Matter query finished (" + (state.matterQueryScope ?: "diagnostics") + "): " + (state.matterQueryResults ?: [:]).size() +
         " paths returned a value or status. Saved results: Log Matter Capabilities."
     if (!pending.isEmpty()) {
         log.warn "Matter query paths without a parsed reply: " + pending +

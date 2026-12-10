@@ -1,19 +1,25 @@
 /*
-	Altitude Fan - Child
+	Altitude Dragonfly Fan
 
 	Copyright 2023 Hubitat Inc.  All Rights Reserved
 
 	2024-10-25 0.0.1 mavrrick
 		-initial pub
     
-    Built for Haiku H/I Series Fan from Big Ass Fans
+    Adapted for the Altitude Dragonfly Matter fan
 
+    Dragonfly version 1.0.0: rename-only baseline; Hubitat validation pending.
+    Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
 import groovy.transform.Field
 
 @Field static final String   DEVICE_TYPE = 'MATTER_FAN'
-@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/Mavrrick/Matter_By_Mavrrick/refs/heads/main/Altitude%20Fan%20Matter/Mavrrick.AltitudeFanChild.groovy'
+@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/main/Altitude%20Fan%20Matter/AltitudeDragonflyFan.groovy'
+
+@Field static final String DRIVER_VERSION = '1.0.0'
+
+String getDriverVersion() { return DRIVER_VERSION }
 
 
 @Field Map getFanLevel = [
@@ -40,7 +46,7 @@ import groovy.transform.Field
 import groovy.transform.Field
 
 metadata {
-    definition (name: "Altitude Fan - Child", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
+    definition (name: "Altitude Dragonfly Fan", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
         capability "Actuator"
         capability "Switch"        
         capability "Configuration"
@@ -219,12 +225,14 @@ void configure() {
 
 //lifecycle commands
 void installed() {
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "installed..."
     sendEvent(name: "supportedFanSpeeds", value: groovy.json.JsonOutput.toJson(getFanLevel.collect {k,v -> k})) 
     state.previousSpeed = 0x01
 }
 
 void updated(){
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "updated..."
     log.warn "debug logging is: ${logEnable == true}"
     log.warn "description logging is: ${txtEnable == true}"
@@ -232,6 +240,7 @@ void updated(){
 }
 
 void initialize() {
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "initialize..."
     sendEvent(name: "supportedFanSpeeds", value: groovy.json.JsonOutput.toJson(getFanLevel.collect {k,v -> k}))    
 }

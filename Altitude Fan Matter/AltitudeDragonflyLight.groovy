@@ -1,23 +1,29 @@
 /*
-	Altitude Light - Child
+	Altitude Dragonfly Light
 
 	Copyright 2023 Hubitat Inc.  All Rights Reserved
 
 	2024-10-25 0.0.1 mavrrick
 		-initial pub
     
-    Built for Altitude Matter Fans
+    Adapted for the Altitude Dragonfly Matter fan
 
+    Dragonfly version 1.0.0: rename-only baseline; Hubitat validation pending.
+    Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
-@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/Mavrrick/Matter_By_Mavrrick/refs/heads/main/Altitude%20Fan%20Matter/Mavrrick.AltitudeLightChild.groovy'
+@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/main/Altitude%20Fan%20Matter/AltitudeDragonflyLight.groovy'
+
+@Field static final String DRIVER_VERSION = '1.0.0'
+
+String getDriverVersion() { return DRIVER_VERSION }
 
 
 import groovy.transform.Field
 import hubitat.helper.HexUtils
 
 metadata {
-    definition (name: "Altitude Light - Child", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
+    definition (name: "Altitude Dragonfly Light", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
         capability "Actuator"
         capability "Switch"
         capability 'SwitchLevel'        
@@ -432,6 +438,7 @@ void configure() {
 
 //lifecycle commands
 void updated(){
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "updated..."
     log.warn "debug logging is: ${logEnable == true}"
     log.warn "description logging is: ${txtEnable == true}"
@@ -439,6 +446,7 @@ void updated(){
 }
 
 void initialize() {
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "initialize..."
 //    sendEvent(name: "supportedFanSpeeds", value: groovy.json.JsonOutput.toJson(getFanLevel.collect {k,v -> k}))    
 //    initializeVars(fullInit = true)

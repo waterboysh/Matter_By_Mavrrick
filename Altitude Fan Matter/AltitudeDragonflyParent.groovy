@@ -1,18 +1,24 @@
 /*
-	Altitude Fan Multiendpoint (Parent)
+	Altitude Dragonfly - Parent Driver
 
 	Copyright 2023 Hubitat Inc.  All Rights Reserved
 
 	2024-10-25 0.0.1 mavrrick
 		-initial pub
     
-    Built for Altitude Matter Fans
+    Adapted for the Altitude Dragonfly Matter fan
 
+    Dragonfly version 1.0.0: rename-only baseline; Hubitat validation pending.
+    Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
 import groovy.transform.Field
 
-@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/Mavrrick/Matter_By_Mavrrick/refs/heads/main/Altitude%20Fan%20Matter/Mavrrick.AltitudeMultiendpoint.groovy'
+@Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/main/Altitude%20Fan%20Matter/AltitudeDragonflyParent.groovy'
+
+@Field static final String DRIVER_VERSION = '1.0.0'
+
+String getDriverVersion() { return DRIVER_VERSION }
 
 
 @Field static final String   DEVICE_TYPE = 'MATTER_FAN'
@@ -24,7 +30,7 @@ import groovy.transform.Field
 import groovy.transform.Field
 
 metadata {
-    definition (name: "Altitude Fan Multiendpoint (Parent)", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
+    definition (name: "Altitude Dragonfly - Parent Driver", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
         capability "Configuration"
         capability "Initialize"
         capability "Refresh"        
@@ -365,6 +371,7 @@ void configure() {
 
 //lifecycle commands
 void updated(){
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "updated..."
     log.warn "debug logging is: ${logEnable == true}"
     log.warn "description logging is: ${txtEnable == true}"
@@ -372,6 +379,7 @@ void updated(){
 }
 
 void installed(){
+    updateDataValue("driverVersion", DRIVER_VERSION)
     if (debugLog) {log.warn "installed(): Driver Installed"}
     sendToDevice(getEndpoints())
     pauseExecution(3000)
@@ -385,6 +393,7 @@ void installed(){
 }
 
 void initialize() {
+    updateDataValue("driverVersion", DRIVER_VERSION)
     log.info "initialize..."
     sendToDevice(getEndpoints())
     pauseExecution(1000)
@@ -550,11 +559,11 @@ List<String> commands(List<String> cmds, Integer delay = 300) {
 
 void addFanDeviceHelper() {
 	//Driver Settings
-	Map deviceType = [namespace:"Mavrrick", typeName: "Altitude Fan - Child"]
+	Map deviceType = [namespace:"Mavrrick", typeName: "Altitude Dragonfly Fan"]
 	Map deviceTypeBak = [:]
 	String devModel = deviceModel
     String dni = "${device.deviceNetworkId}-${FAN_ENDPOINT}"
-	Map properties = [endpointId: FAN_ENDPOINT, label: "Altitude Fan - Child"]
+	Map properties = [endpointId: FAN_ENDPOINT, label: "Altitude Dragonfly Fan"]
 	if (debugLog) "Creating Child Fan Device"
 
 	def childDev
@@ -572,11 +581,11 @@ void addFanDeviceHelper() {
 
 void addLightDeviceHelper() {
 	//Driver Settings
-	Map deviceType = [namespace:"Mavrrick", typeName: "Altitude Light - Child"]
+	Map deviceType = [namespace:"Mavrrick", typeName: "Altitude Dragonfly Light"]
 	Map deviceTypeBak = [:]
 	String devModel = deviceModel
     String dni = "${device.deviceNetworkId}-${CT_ENDPOINT}"
-	Map properties = [endpointId: CT_ENDPOINT, label: "Altitude Light - Child"]
+	Map properties = [endpointId: CT_ENDPOINT, label: "Altitude Dragonfly Light"]
 	if (debugLog) "Creating Child Light Device"
 
 	def childDev

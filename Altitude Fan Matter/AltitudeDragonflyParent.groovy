@@ -8,7 +8,7 @@
     
     Adapted for the Altitude Dragonfly Matter fan
 
-    Dragonfly version 1.0.1: test development branch; Hubitat validation pending.
+    Dragonfly version 1.0.2: read-only Matter capability query; Hubitat validation pending.
     Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
@@ -16,7 +16,7 @@ import groovy.transform.Field
 
 @Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/dragonfly-1.1.0-test/Altitude%20Fan%20Matter/AltitudeDragonflyParent.groovy'
 
-@Field static final String DRIVER_VERSION = '1.0.1'
+@Field static final String DRIVER_VERSION = '1.0.2'
 
 String getDriverVersion() { return DRIVER_VERSION }
 
@@ -33,6 +33,8 @@ metadata {
     definition (name: "Altitude Dragonfly - Parent Driver", namespace: "Mavrrick", author: "Mavrrick", importUrl: IMPORT_URL) {
         capability "Configuration"
         capability "Initialize"
+        command "queryMatterCapabilities"
+        command "logMatterCapabilities"
         capability "Refresh"        
         
         fingerprint endpointId:"01", inClusters:"001D,0003,0004,0062,0006,0008,0300", outClusters:"", model:"SmartCeilingFan", manufacturer:"Eran", controllerType:"MAT"
@@ -44,11 +46,144 @@ metadata {
     }
 }
 
+
+/*
+ * On-demand read-only diagnostics. Values are kept in their Hubitat-parsed
+ * representation. In particular, complex Descriptor lists are not TLV-decoded.
+ * Sources: Hubitat Matter Driver Object documentation; CSA Fan Control cluster.
+ */
+@Field static final Map DIAGNOSTIC_FAN_ATTRIBUTES = [
+    0x0000: "FanMode", 0x0001: "FanModeSequence",
+    0x0002: "PercentSetting", 0x0003: "PercentCurrent",
+    0x0004: "SpeedMax", 0x0005: "SpeedSetting", 0x0006: "SpeedCurrent",
+    0x0007: "RockSupport", 0x0008: "RockSetting",
+    0x0009: "WindSupport", 0x000A: "WindSetting", 0x000B: "AirflowDirection",
+    0xFFF8: "GeneratedCommandList", 0xFFF9: "AcceptedCommandList",
+    0xFFFB: "AttributeList", 0xFFFC: "FeatureMap", 0xFFFD: "ClusterRevision"
+]
+
+void queryMatterCapabilities() {
+    if ((state.matterQueryUntil ?: 0L) > now()) {
+        log.warn "Matter query already running; wait for its summary."
+        return
+    }
+    unschedule("finishMatterQuery")
+    Map pending = [:]
+    List<String> requests = []
+    // Root PartsList reveals endpoints beyond this driver's known 01 and 02.
+    // Inspect the Descriptor on root, light, and fan without changing driver state.
+    [0x00, 0x01, 0x02].each { Integer ep ->
+        [0x0000: "DeviceTypeList", 0x0001: "ServerList",
+         0x0002: "ClientList", 0x0003: "PartsList"].each { Integer attr, String label ->
+            String key = diagnosticPath(ep, 0x001D, attr)
+            pending[key] = "Descriptor." + label
+            requests.add(matter.readAttributes([matter.attributePath(ep, 0x001D, attr)]))
+        }
+    }
+    DIAGNOSTIC_FAN_ATTRIBUTES.each { Integer attr, String label ->
+        String key = diagnosticPath(0x02, 0x0202, attr)
+        pending[key] = "FanControl." + label
+        requests.add(matter.readAttributes([matter.attributePath(0x02, 0x0202, attr)]))
+    }
+    state.matterQueryResults = [:]
+    state.matterQueryPending = pending
+    state.matterQueryUntil = now() + 35000L
+    log.info "Matter query v" + DRIVER_VERSION + ": reading Descriptor on 00/01/02 and FanControl on 02. No settings are written."
+    // Each read is separate so an unsupported optional attribute is isolated.
+    runIn(35, "finishMatterQuery")
+    sendToDevice(requests, 300)
+}
+
+void logMatterCapabilities() {
+    Map results = state.matterQueryResults ?: [:]
+    if (results.isEmpty()) {
+        log.info "No saved Matter query results; run Query Matter Capabilities first."
+        return
+    }
+    results.each { String key, Object result ->
+        log.info "Matter saved " + key + " " + result
+    }
+}
+
+private String diagnosticPath(Integer ep, Integer cluster, Integer attr) {
+    return Integer.toHexString(ep).padLeft(2, '0').toUpperCase() + "/" +
+        Integer.toHexString(cluster).padLeft(4, '0').toUpperCase() + "/" +
+        Integer.toHexString(attr).padLeft(4, '0').toUpperCase()
+}
+
+// Hubitat's parsed scalar strings are hexadecimal; native Number values
+// are already numeric. Never interpret an arbitrary structure as a scalar.
+private Long diagnosticUnsigned(Object raw) {
+    if (raw instanceof Number) return raw.longValue()
+    if (!(raw instanceof String)) return null
+    String text = raw.trim().replaceFirst('(?i)^0x', '')
+    if (!(text ==~ /[0-9a-fA-F]{1,8}/)) return null
+    return Long.parseLong(text, 16)
+}
+
+private boolean captureMatterDiagnostic(Map report) {
+    if ((state.matterQueryUntil ?: 0L) < now()) return false
+    Long ep = diagnosticUnsigned(report.endpoint)
+    Long cluster = diagnosticUnsigned(report.cluster)
+    Long attr = diagnosticUnsigned(report.attrId)
+    if (ep == null || cluster == null || attr == null) return false
+    String key = diagnosticPath(ep.intValue(), cluster.intValue(), attr.intValue())
+    Map pending = state.matterQueryPending ?: [:]
+    Map results = state.matterQueryResults ?: [:]
+    String label = pending[key] ?: results[key]?.label
+    if (label == null) return false
+    Map result = [label: label, value: report.value]
+    // Preserve reported errors separately from an attribute's value.
+    if (report.containsKey("status")) result.status = report.status
+    results[key] = result
+    pending.remove(key)
+    state.matterQueryResults = results
+    state.matterQueryPending = pending
+    log.info "Matter query " + key + " " + label + " value=" + report.value +
+        (report.containsKey("status") ? " status=" + report.status : "")
+    Long status = report.containsKey("status") ? diagnosticUnsigned(report.status) : 0L
+    if (status == 0L && cluster == 0x0202L && attr == 0xFFFCL) {
+        Long features = diagnosticUnsigned(report.value)
+        if (features != null) {
+            List names = []
+            [0: "MultiSpeed", 1: "Auto", 2: "Rocking", 3: "Wind",
+             4: "Step", 5: "AirflowDirection"].each { Integer bit, String name ->
+                if ((features & (1L << bit)) != 0L) names.add(name)
+            }
+            log.info "Matter FanControl features: " + names +
+                "; AirflowDirection advertised=" + ((features & 0x20L) != 0L) +
+                ". A feature bit alone does not prove reversal works."
+        }
+    }
+    if (status == 0L && cluster == 0x0202L && attr == 0x000BL) {
+        Long direction = diagnosticUnsigned(report.value)
+        log.info "Matter AirflowDirection readback: " +
+            (direction == 0L ? "Forward" : direction == 1L ? "Reverse" : "unknown/null")
+    }
+    // A matching report during this short query window is diagnostic-only:
+    // do not pass complex lists, errors, or optional reads to legacy handlers.
+    // Subscriptions use the same paths and may also be captured during the window.
+    return true
+}
+
+void finishMatterQuery() {
+    Map pending = state.matterQueryPending ?: [:]
+    state.matterQueryUntil = 0L
+    log.info "Matter query finished: " + (state.matterQueryResults ?: [:]).size() +
+        " paths returned a value or status. Saved results: Log Matter Capabilities."
+    if (!pending.isEmpty()) {
+        log.warn "Matter query paths without a parsed reply: " + pending +
+            ". No reply does not establish that a feature is unsupported."
+    }
+}
+
 //parsers
 void parse(String description) {
     if (logEnable) log.debug "descMap:${description}"
     Map descMap = matter.parseDescriptionAsMap(description)
     if (logEnable) log.debug "descMap:${descMap}"
+    if (descMap == null || descMap.isEmpty()) return
+    if (captureMatterDiagnostic(descMap)) return
     if (descMap.endpoint == "00") {
         switch (descMap.cluster) {
             case "001D" :

@@ -8,7 +8,7 @@
     
     Adapted for the Altitude Dragonfly Matter fan
 
-    Dragonfly version 1.0.2: read-only Matter capability query; Hubitat validation pending.
+    Dragonfly version 1.0.3: read-only Matter capability query; Hubitat validation pending.
     Based on Mavrrick's Altitude Matter drivers; original attribution retained.
 */
 
@@ -16,7 +16,7 @@ import groovy.transform.Field
 
 @Field static final String  IMPORT_URL =  'https://raw.githubusercontent.com/waterboysh/Matter_By_Mavrrick/dragonfly-1.1.0-test/Altitude%20Fan%20Matter/AltitudeDragonflyParent.groovy'
 
-@Field static final String DRIVER_VERSION = '1.0.2'
+@Field static final String DRIVER_VERSION = '1.0.3'
 
 String getDriverVersion() { return DRIVER_VERSION }
 
@@ -121,6 +121,21 @@ private Long diagnosticUnsigned(Object raw) {
     return Long.parseLong(text, 16)
 }
 
+
+private boolean captureRawDeviceTypeList(String description) {
+    if (description == null) return false
+    def raw = description =~ /(?i)^read attr - endpoint:\s*([0-9a-f]{1,4}),\s*cluster:\s*0*1d,\s*attrId:\s*0+,\s*value:\s*([0-9a-f]+)\s*$/
+    if (!raw.matches()) return false
+    String endpoint = raw[0][1]
+    String tlv = raw[0][2]
+    Map report = [endpoint: endpoint, cluster: "001D", attrId: "0000",
+                  value: tlv, encoding: "raw TLV (DeviceTypeList not decoded)"]
+    if (!captureMatterDiagnostic(report) && logEnable) {
+        log.debug "Descriptor DeviceTypeList endpoint=" + endpoint + " raw TLV=" + tlv
+    }
+    return true
+}
+
 private boolean captureMatterDiagnostic(Map report) {
     if ((state.matterQueryUntil ?: 0L) < now()) return false
     Long ep = diagnosticUnsigned(report.endpoint)
@@ -133,6 +148,7 @@ private boolean captureMatterDiagnostic(Map report) {
     String label = pending[key] ?: results[key]?.label
     if (label == null) return false
     Map result = [label: label, value: report.value]
+    if (report.encoding != null) result.encoding = report.encoding
     // Preserve reported errors separately from an attribute's value.
     if (report.containsKey("status")) result.status = report.status
     results[key] = result
@@ -140,7 +156,8 @@ private boolean captureMatterDiagnostic(Map report) {
     state.matterQueryResults = results
     state.matterQueryPending = pending
     log.info "Matter query " + key + " " + label + " value=" + report.value +
-        (report.containsKey("status") ? " status=" + report.status : "")
+        (report.containsKey("status") ? " status=" + report.status : "") +
+        (report.encoding != null ? " encoding=" + report.encoding : "")
     Long status = report.containsKey("status") ? diagnosticUnsigned(report.status) : 0L
     if (status == 0L && cluster == 0x0202L && attr == 0xFFFCL) {
         Long features = diagnosticUnsigned(report.value)
@@ -179,6 +196,10 @@ void finishMatterQuery() {
 
 //parsers
 void parse(String description) {
+    // Hubitat's parser throws on some Descriptor DeviceTypeList structures.
+    // Keep the original TLV for diagnostics rather than treating it as a flat list.
+    if (captureRawDeviceTypeList(description)) return
+
     if (logEnable) log.debug "descMap:${description}"
     Map descMap = matter.parseDescriptionAsMap(description)
     if (logEnable) log.debug "descMap:${descMap}"
